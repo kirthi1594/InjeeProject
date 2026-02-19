@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Borrow Manager — BookShelf Manager</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+<div class="app-wrapper">
+  <aside class="sidebar" id="sidebar"></aside>
+
+  <div class="main-content">
+    <header class="topbar">
+      <span class="topbar-title" id="page-title">Borrow Manager</span>
+      <div class="topbar-actions">
+        <span id="borrow-count" class="badge badge-orange" style="padding:6px 14px;font-size:.85rem;"></span>
+      </div>
+    </header>
+
+    <main class="page-content">
+      <!-- Stats row -->
+      <div class="stats-grid" style="grid-template-columns:repeat(3,1fr);margin-bottom:24px;">
+        <div class="stat-card">
+          <div class="stat-icon orange">📖</div>
+          <div>
+            <div class="stat-value" id="s-borrowed">—</div>
+            <div class="stat-label">Active Borrows</div>
+          </div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-icon green">✅</div>
+          <div>
+            <div class="stat-value" id="s-returned">—</div>
+            <div class="stat-label">Returned</div>
+          </div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-icon blue">📊</div>
+          <div>
+            <div class="stat-value" id="s-total">—</div>
+            <div class="stat-label">Total Records</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Filter bar -->
+      <div class="search-bar">
+        <select class="form-control filter-select" id="status-filter" onchange="loadBorrows()">
+          <option value="">All Status</option>
+          <option value="borrowed">Borrowed</option>
+          <option value="returned">Returned</option>
+        </select>
+        <button class="btn btn-secondary btn-sm" onclick="loadBorrows()">🔄 Refresh</button>
+      </div>
+
+      <!-- Table -->
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">📋 Borrow Records</span>
+        </div>
+        <div id="borrows-content">
+          <div class="loading-wrap"><div class="spinner"></div></div>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+
+<!-- Return Confirm Modal -->
+<div class="modal-overlay hidden" id="return-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <span class="modal-title">📦 Mark as Returned</span>
+      <span class="modal-close" onclick="document.getElementById('return-modal').classList.add('hidden')">×</span>
+    </div>
+    <div class="modal-body">
+      <p id="return-modal-text">Confirm return of this book?</p>
+      <div class="form-group mt-4">
+        <label class="form-label">Return Date</label>
+        <input type="date" class="form-control" id="return-date" />
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="document.getElementById('return-modal').classList.add('hidden')">Cancel</button>
+      <button class="btn btn-success" onclick="confirmReturn()">✅ Mark Returned</button>
+    </div>
+  </div>
+</div>
+
+<script src="js/config.js"></script>
+<script>
+  if (!Auth.requireAdmin()) { /* redirected */ }
+  initPage('borrows', 'Borrow Manager');
+
+  let allBorrows = [];
+  let currentReturnId = null;
+
+  async function loadBorrows() {
+    const container = document.getElementById('borrows-content');
+    container.innerHTML = `<div class="loading-wrap"><div class="spinner"></div></div>`;
+
+    const status = document.getElementById('status-filter').value;
+    const params = {};
+    if (status) params.status = status;
+
+    try {
+      const res = await API.getBorrows(params);
+      allBorrows = Array.isArray(res) ? res : (res.data || []);
+
+      const borrowed = allBorrows.filter(b => b.status === 'borrowed').length;
+      const returned = allBorrows.filter(b => b.status === 'returned').length;
+
+      document.getElementById('s-borrowed').textContent = borrowed;
+      document.getElementById('s-returned').textContent = returned;
+      document.getElementById('s-total').textContent = allBorrows.length;
+      document.getElementById('borrow-count').textContent = `${borrowed} Active`;
+
+      if (allBorrows.length === 0) {
+        container.innerHTML = `
+          <div class="empty-state">
+            <div class="empty-icon">📭</div>
+            <h3>No borrow records found</h3>
+            <p>Records will appear here when users borrow books.</p>
+          </div>`;
+        return;
+      }
+
+      // Fetch book/user details for display (using IDs)
+      // We'll just show IDs + fetch books list once
+      let booksMap = {};
+      let usersMap = {};
+      try {
+        const [booksRes, usersRes] = await Promise.all([
+          API.getBooks(),
+          http('GET', '/users')
+        ]);
+        const booksArr = Array.isArray(booksRes) ? booksRes : (booksRes.data || []);
+        const usersArr = Array.isArray(usersRes) ? usersRes : (usersRes.data || []);
+        booksArr.forEach(b => booksMap[b.id] = b);
+        usersArr.forEach(u => usersMap[u.id] = u);
+      } catch (_) {}
+
+      container.innerHTML = `
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Book</th>
+                <th>User</th>
+                <th>Borrow Date</th>
+                <th>Return Date</th>
+                <th>Status</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${allBorrows.map(b => {
+                const book = booksMap[b.book_id];
+                const user = usersMap[b.user_id];
+                return `
+                  <tr>
+                    <td style="color:var(--text-muted);font-size:.8rem;">${b.id}</td>
+                    <td>
+                      ${book
+                        ? `<a href="book-detail.html?id=${book.id}" style="font-weight:600;">${book.title}</a>
+                           <div style="font-size:.78rem;color:var(--text-muted);">${book.author}</div>`
+                        : `<span style="color:var(--text-muted);">Book #${b.book_id}</span>`}
+                    </td>
+                    <td>
+                      ${user
+                        ? `<span style="font-weight:500;">${user.name || user.email}</span>
+                           <div style="font-size:.78rem;color:var(--text-muted);">${user.email || ''}</div>`
+                        : `User #${b.user_id}`}
+                    </td>
+                    <td>${formatDate(b.borrow_date)}</td>
+                    <td>${b.return_date ? formatDate(b.return_date) : '<span class="text-muted">—</span>'}</td>
+                    <td>${b.status === 'borrowed'
+                      ? '<span class="badge badge-orange">Borrowed</span>'
+                      : '<span class="badge badge-green">Returned</span>'}</td>
+                    <td>
+                      ${b.status === 'borrowed'
+                        ? `<button class="btn btn-success btn-sm" onclick="openReturnModal(${b.id}, '${book ? book.title : 'Book #' + b.book_id}')">✅ Mark Returned</button>`
+                        : '<span class="text-muted" style="font-size:.82rem;">—</span>'}
+                    </td>
+                  </tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>`;
+    } catch (e) {
+      container.innerHTML = `<div class="alert alert-error" style="margin:20px;">Failed to load borrows: ${e.message}</div>`;
+    }
+  }
+
+  function openReturnModal(borrowId, bookTitle) {
+    currentReturnId = borrowId;
+    document.getElementById('return-date').value = new Date().toISOString().split('T')[0];
+    document.getElementById('return-modal-text').innerHTML =
+      `Mark <strong>${bookTitle}</strong> as returned?`;
+    document.getElementById('return-modal').classList.remove('hidden');
+  }
+
+  async function confirmReturn() {
+    if (!currentReturnId) return;
+    const returnDate = document.getElementById('return-date').value;
+    try {
+      await API.updateBorrow(currentReturnId, { status: 'returned', return_date: returnDate });
+      document.getElementById('return-modal').classList.add('hidden');
+      Toast.show('Book marked as returned!', 'success');
+      loadBorrows();
+    } catch (e) {
+      Toast.show('Failed: ' + e.message, 'error');
+    }
+  }
+
+  loadBorrows();
+</script>
+</body>
+</html>

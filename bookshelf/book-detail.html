@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Book Detail — BookShelf Manager</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+<div class="app-wrapper">
+  <aside class="sidebar" id="sidebar"></aside>
+
+  <div class="main-content">
+    <header class="topbar">
+      <span class="topbar-title" id="page-title">Book Detail</span>
+      <div class="topbar-actions">
+        <a href="books.html" class="btn btn-secondary btn-sm">← Back to Books</a>
+        <div id="admin-actions" style="display:contents;"></div>
+      </div>
+    </header>
+
+    <main class="page-content">
+      <div id="book-content">
+        <div class="loading-wrap"><div class="spinner"></div><p class="text-muted mt-3">Loading book…</p></div>
+      </div>
+    </main>
+  </div>
+</div>
+
+<!-- Borrow Modal -->
+<div class="modal-overlay hidden" id="borrow-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <span class="modal-title">📖 Borrow Book</span>
+      <span class="modal-close" onclick="closeBorrowModal()">×</span>
+    </div>
+    <div class="modal-body">
+      <div id="borrow-book-info" style="margin-bottom:16px;padding:12px;background:var(--surface-2);border-radius:var(--radius-sm);"></div>
+      <div class="form-group">
+        <label class="form-label">Borrow Date</label>
+        <input type="date" class="form-control" id="borrow-date" />
+      </div>
+      <div id="borrow-alert" class="alert alert-error hidden"></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeBorrowModal()">Cancel</button>
+      <button class="btn btn-primary" id="confirm-borrow-btn" onclick="confirmBorrow()">📖 Confirm Borrow</button>
+    </div>
+  </div>
+</div>
+
+<!-- Delete Confirm Modal -->
+<div class="modal-overlay hidden" id="delete-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <span class="modal-title">⚠️ Delete Book</span>
+      <span class="modal-close" onclick="document.getElementById('delete-modal').classList.add('hidden')">×</span>
+    </div>
+    <div class="modal-body">
+      <p>Are you sure you want to delete <strong id="delete-book-name"></strong>? This action cannot be undone.</p>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="document.getElementById('delete-modal').classList.add('hidden')">Cancel</button>
+      <button class="btn btn-danger" onclick="confirmDelete()">🗑️ Delete</button>
+    </div>
+  </div>
+</div>
+
+<script src="js/config.js"></script>
+<script>
+  initPage('books', 'Book Detail');
+
+  const params = new URLSearchParams(window.location.search);
+  const bookId = params.get('id');
+  let currentBook = null;
+
+  if (!bookId) {
+    document.getElementById('book-content').innerHTML = `
+      <div class="alert alert-error">No book ID provided. <a href="books.html">Go back</a></div>`;
+  } else {
+    loadBook();
+  }
+
+  async function loadBook() {
+    try {
+      const book = await API.getBook(bookId);
+      currentBook = book;
+      document.getElementById('page-title').textContent = book.title;
+      renderBook(book);
+
+      if (Auth.isAdmin()) {
+        document.getElementById('admin-actions').innerHTML = `
+          <a href="book-form.html?id=${book.id}" class="btn btn-outline btn-sm">✏️ Edit</a>
+          <button class="btn btn-danger btn-sm" onclick="openDeleteModal()">🗑️ Delete</button>
+        `;
+      }
+    } catch (e) {
+      document.getElementById('book-content').innerHTML = `
+        <div class="alert alert-error">Failed to load book: ${e.message}</div>`;
+    }
+  }
+
+  function renderBook(b) {
+    const coverHtml = b.cover_url
+      ? `<img src="${b.cover_url}" alt="${b.title}" onerror="this.parentElement.innerHTML='📗'">`
+      : '📗';
+
+    const canBorrow = b.stock > 0;
+    const user = Auth.getUser();
+
+    document.getElementById('book-content').innerHTML = `
+      <div class="book-detail-grid">
+        <!-- Cover -->
+        <div>
+          <div class="book-detail-cover">${coverHtml}</div>
+          <div style="margin-top:16px;display:flex;flex-direction:column;gap:10px;">
+            ${canBorrow && !Auth.isAdmin()
+              ? `<button class="btn btn-primary btn-block btn-lg" onclick="openBorrowModal()">📖 Borrow This Book</button>`
+              : ''}
+            ${!canBorrow ? `<div class="alert alert-error text-center">Out of Stock</div>` : ''}
+            ${Auth.isAdmin() ? `<a href="book-form.html?id=${b.id}" class="btn btn-outline btn-block">✏️ Edit Book</a>` : ''}
+          </div>
+        </div>
+
+        <!-- Info -->
+        <div class="book-detail-info">
+          <h1 class="book-detail-title">${b.title}</h1>
+          <p class="book-detail-author">by <strong>${b.author}</strong></p>
+
+          <div style="display:flex;gap:8px;margin-bottom:20px;flex-wrap:wrap;">
+            ${genreBadge(b.genre)}
+            ${stockBadge(b.stock)}
+          </div>
+
+          <div class="detail-grid">
+            <div class="detail-item">
+              <div class="detail-label">ISBN</div>
+              <div class="detail-value">${b.isbn || '—'}</div>
+            </div>
+            <div class="detail-item">
+              <div class="detail-label">Publication Year</div>
+              <div class="detail-value">${b.year || '—'}</div>
+            </div>
+            <div class="detail-item">
+              <div class="detail-label">Price</div>
+              <div class="detail-value" style="color:var(--primary);font-weight:700;">${b.price ? '₹' + b.price : '—'}</div>
+            </div>
+            <div class="detail-item">
+              <div class="detail-label">Available Copies</div>
+              <div class="detail-value">${b.stock}</div>
+            </div>
+            <div class="detail-item">
+              <div class="detail-label">Genre</div>
+              <div class="detail-value">${b.genre || '—'}</div>
+            </div>
+            <div class="detail-item">
+              <div class="detail-label">Added On</div>
+              <div class="detail-value">${formatDate(b.created_at)}</div>
+            </div>
+          </div>
+
+          ${b.description ? `
+            <div>
+              <div class="detail-label mb-2">Description</div>
+              <div class="book-description">${b.description}</div>
+            </div>
+          ` : ''}
+        </div>
+      </div>
+    `;
+  }
+
+  // ===== BORROW =====
+  function openBorrowModal() {
+    document.getElementById('borrow-date').value = new Date().toISOString().split('T')[0];
+    document.getElementById('borrow-alert').classList.add('hidden');
+    document.getElementById('borrow-book-info').innerHTML = `
+      <strong>${currentBook.title}</strong><br>
+      <span style="color:var(--text-muted);font-size:.85rem;">by ${currentBook.author}</span>
+      <br><span style="color:var(--success);font-size:.85rem;">${currentBook.stock} copies available</span>
+    `;
+    document.getElementById('borrow-modal').classList.remove('hidden');
+  }
+
+  function closeBorrowModal() {
+    document.getElementById('borrow-modal').classList.add('hidden');
+  }
+
+  async function confirmBorrow() {
+    const user = Auth.getUser();
+    if (!user) { window.location.href = 'auth.html'; return; }
+
+    const btn = document.getElementById('confirm-borrow-btn');
+    btn.disabled = true;
+    btn.textContent = 'Processing…';
+    document.getElementById('borrow-alert').classList.add('hidden');
+
+    try {
+      await API.createBorrow({
+        book_id: parseInt(bookId),
+        user_id: user.id,
+        borrow_date: document.getElementById('borrow-date').value,
+        status: 'borrowed'
+      });
+      closeBorrowModal();
+      Toast.show('Book borrowed successfully!', 'success');
+      // Reduce local stock display
+      currentBook.stock -= 1;
+      renderBook(currentBook);
+    } catch (e) {
+      const alertEl = document.getElementById('borrow-alert');
+      alertEl.textContent = '⚠️ ' + (e.message || 'Failed to borrow book.');
+      alertEl.classList.remove('hidden');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '📖 Confirm Borrow';
+    }
+  }
+
+  // ===== DELETE =====
+  function openDeleteModal() {
+    document.getElementById('delete-book-name').textContent = currentBook?.title || 'this book';
+    document.getElementById('delete-modal').classList.remove('hidden');
+  }
+
+  async function confirmDelete() {
+    try {
+      await API.deleteBook(bookId);
+      Toast.show('Book deleted.', 'success');
+      setTimeout(() => { window.location.href = 'books.html'; }, 1000);
+    } catch (e) {
+      Toast.show('Delete failed: ' + e.message, 'error');
+      document.getElementById('delete-modal').classList.add('hidden');
+    }
+  }
+</script>
+</body>
+</html>

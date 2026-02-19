@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Browse Books — BookShelf Manager</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+<div class="app-wrapper">
+  <aside class="sidebar" id="sidebar"></aside>
+
+  <div class="main-content">
+    <header class="topbar">
+      <span class="topbar-title" id="page-title">Browse Books</span>
+      <div class="topbar-actions" id="admin-actions"></div>
+    </header>
+
+    <main class="page-content">
+      <!-- Search & Filter Bar -->
+      <div class="search-bar">
+        <div class="search-input-wrap" style="flex:2;min-width:220px;">
+          <span class="search-icon">🔍</span>
+          <input type="text" class="form-control" id="search-input"
+            placeholder="Search by title or author…" oninput="debounceSearch()" />
+        </div>
+        <select class="form-control filter-select" id="genre-filter" onchange="applyFilters()">
+          <option value="">All Genres</option>
+          <option value="Fiction">Fiction</option>
+          <option value="Non-Fiction">Non-Fiction</option>
+          <option value="Science">Science</option>
+          <option value="History">History</option>
+          <option value="Tech">Tech</option>
+          <option value="Other">Other</option>
+        </select>
+        <select class="form-control filter-select" id="sort-filter" onchange="applyFilters()">
+          <option value="">Default</option>
+          <option value="title_asc">Title A→Z</option>
+          <option value="title_desc">Title Z→A</option>
+          <option value="year_desc">Newest</option>
+          <option value="year_asc">Oldest</option>
+          <option value="price_asc">Price ↑</option>
+          <option value="price_desc">Price ↓</option>
+        </select>
+        <button class="btn btn-secondary btn-sm" onclick="resetFilters()">✕ Clear</button>
+      </div>
+
+      <!-- Results info -->
+      <div class="flex justify-between items-center mb-4">
+        <span id="results-info" class="text-muted" style="font-size:.85rem;"></span>
+        <div class="flex gap-2">
+          <button class="btn btn-secondary btn-sm" id="view-grid" onclick="setView('grid')" title="Grid view">⊞</button>
+          <button class="btn btn-secondary btn-sm" id="view-list" onclick="setView('list')" title="List view">☰</button>
+        </div>
+      </div>
+
+      <!-- Book Grid -->
+      <div id="books-container">
+        <div class="loading-wrap"><div class="spinner"></div><p class="text-muted mt-3">Loading books…</p></div>
+      </div>
+
+      <!-- Pagination -->
+      <div class="pagination" id="pagination"></div>
+    </main>
+  </div>
+</div>
+
+<script src="js/config.js"></script>
+<script>
+  initPage('books', 'Browse Books');
+
+  // Admin actions
+  if (Auth.isAdmin()) {
+    document.getElementById('admin-actions').innerHTML = `
+      <a href="book-form.html" class="btn btn-primary btn-sm">➕ Add Book</a>
+    `;
+  }
+
+  let currentPage = 1;
+  const PAGE_SIZE = 12;
+  let totalBooks = 0;
+  let viewMode = 'grid';
+  let searchTimer = null;
+
+  function debounceSearch() {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(applyFilters, 400);
+  }
+
+  function applyFilters() {
+    currentPage = 1;
+    loadBooks();
+  }
+
+  function resetFilters() {
+    document.getElementById('search-input').value = '';
+    document.getElementById('genre-filter').value = '';
+    document.getElementById('sort-filter').value = '';
+    applyFilters();
+  }
+
+  function setView(mode) {
+    viewMode = mode;
+    document.getElementById('view-grid').classList.toggle('btn-primary', mode === 'grid');
+    document.getElementById('view-grid').classList.toggle('btn-secondary', mode !== 'grid');
+    document.getElementById('view-list').classList.toggle('btn-primary', mode === 'list');
+    document.getElementById('view-list').classList.toggle('btn-secondary', mode !== 'list');
+    loadBooks();
+  }
+
+  async function loadBooks() {
+    const container = document.getElementById('books-container');
+    container.innerHTML = `<div class="loading-wrap"><div class="spinner"></div></div>`;
+
+    const search = document.getElementById('search-input').value.trim();
+    const genre = document.getElementById('genre-filter').value;
+    const sortVal = document.getElementById('sort-filter').value;
+
+    const params = { _page: currentPage, _limit: PAGE_SIZE };
+    if (search) params.search = search;
+    if (genre) params.genre = genre;
+    if (sortVal) {
+      const [field, order] = sortVal.split('_');
+      params._sort = field;
+      params._order = order;
+    }
+
+    try {
+      const res = await API.getBooks(params);
+      const books = Array.isArray(res) ? res : (res.data || []);
+      totalBooks = res.total || books.length;
+
+      document.getElementById('results-info').textContent =
+        `Showing ${books.length} book${books.length !== 1 ? 's' : ''}${search ? ` for "${search}"` : ''}`;
+
+      if (books.length === 0) {
+        container.innerHTML = `
+          <div class="empty-state">
+            <div class="empty-icon">📭</div>
+            <h3>No books found</h3>
+            <p>Try a different search term or clear the filters.</p>
+          </div>`;
+        document.getElementById('pagination').innerHTML = '';
+        return;
+      }
+
+      if (viewMode === 'grid') {
+        container.innerHTML = `<div class="books-grid">${books.map(renderBookCard).join('')}</div>`;
+      } else {
+        container.innerHTML = renderBookList(books);
+      }
+
+      renderPagination();
+    } catch (e) {
+      container.innerHTML = `<div class="alert alert-error">Failed to load books: ${e.message}</div>`;
+    }
+  }
+
+  function renderBookCard(b) {
+    const cover = b.cover_url
+      ? `<img src="${b.cover_url}" alt="${b.title}" onerror="this.style.display='none'">`
+      : '📗';
+    return `
+      <div class="book-card" onclick="location.href='book-detail.html?id=${b.id}'">
+        <div class="book-cover">${cover}</div>
+        <div class="book-info">
+          <div class="book-title">${b.title}</div>
+          <div class="book-author">by ${b.author}</div>
+          <div class="flex items-center justify-between" style="margin-top:6px;">
+            ${genreBadge(b.genre)}
+          </div>
+          <div class="book-meta">
+            <span class="book-price">${b.price ? '₹' + b.price : '—'}</span>
+            ${stockBadge(b.stock)}
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function renderBookList(books) {
+    return `
+      <div class="card">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Book</th><th>Genre</th><th>Year</th><th>Price</th><th>Stock</th><th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${books.map(b => `
+                <tr>
+                  <td>
+                    <div style="font-weight:600;">${b.title}</div>
+                    <div style="font-size:.8rem;color:var(--text-muted);">${b.author}</div>
+                  </td>
+                  <td>${genreBadge(b.genre)}</td>
+                  <td>${b.year || '—'}</td>
+                  <td>${b.price ? '₹' + b.price : '—'}</td>
+                  <td>${stockBadge(b.stock)}</td>
+                  <td>
+                    <a href="book-detail.html?id=${b.id}" class="btn btn-secondary btn-sm">View</a>
+                    ${Auth.isAdmin() ? `<a href="book-form.html?id=${b.id}" class="btn btn-outline btn-sm">Edit</a>` : ''}
+                  </td>
+                </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>`;
+  }
+
+  function renderPagination() {
+    const totalPages = Math.ceil(totalBooks / PAGE_SIZE);
+    if (totalPages <= 1) { document.getElementById('pagination').innerHTML = ''; return; }
+
+    let html = '';
+    html += `<button class="page-btn" onclick="goPage(${currentPage - 1})" ${currentPage === 1 ? 'disabled' : ''}>‹</button>`;
+
+    for (let i = 1; i <= totalPages; i++) {
+      if (i === 1 || i === totalPages || Math.abs(i - currentPage) <= 1) {
+        html += `<button class="page-btn ${i === currentPage ? 'active' : ''}" onclick="goPage(${i})">${i}</button>`;
+      } else if (Math.abs(i - currentPage) === 2) {
+        html += `<span class="page-btn" style="pointer-events:none;">…</span>`;
+      }
+    }
+
+    html += `<button class="page-btn" onclick="goPage(${currentPage + 1})" ${currentPage === totalPages ? 'disabled' : ''}>›</button>`;
+    document.getElementById('pagination').innerHTML = html;
+  }
+
+  function goPage(p) {
+    currentPage = p;
+    loadBooks();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  // Init view buttons
+  setView('grid');
+  loadBooks();
+</script>
+</body>
+</html>

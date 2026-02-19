@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Login / Register — BookShelf Manager</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+<div class="auth-page">
+  <div class="auth-card">
+    <div class="auth-header">
+      <div class="auth-logo">📚</div>
+      <div class="auth-title">BookShelf Manager</div>
+      <div class="auth-subtitle">Your personal book library</div>
+    </div>
+    <div class="auth-body">
+      <!-- Tabs -->
+      <div class="auth-tabs">
+        <div class="auth-tab active" id="tab-login" onclick="switchTab('login')">Sign In</div>
+        <div class="auth-tab" id="tab-register" onclick="switchTab('register')">Register</div>
+      </div>
+
+      <!-- Alert -->
+      <div id="auth-alert" class="alert alert-error hidden"></div>
+
+      <!-- Login Form -->
+      <form id="login-form" onsubmit="handleLogin(event)">
+        <div class="form-group">
+          <label class="form-label">Email <span>*</span></label>
+          <input type="email" class="form-control" id="login-email" placeholder="you@example.com" required />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Password <span>*</span></label>
+          <input type="password" class="form-control" id="login-password" placeholder="••••••••" required />
+        </div>
+        <button type="submit" class="btn btn-primary btn-block btn-lg" id="login-btn">
+          🔓 Sign In
+        </button>
+        <p class="text-center text-muted mt-3" style="font-size:.83rem;">
+          Don't have an account? <a href="#" onclick="switchTab('register')">Register here</a>
+        </p>
+      </form>
+
+      <!-- Register Form -->
+      <form id="register-form" class="hidden" onsubmit="handleRegister(event)">
+        <div class="form-group">
+          <label class="form-label">Full Name <span>*</span></label>
+          <input type="text" class="form-control" id="reg-name" placeholder="John Doe" required />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Email <span>*</span></label>
+          <input type="email" class="form-control" id="reg-email" placeholder="you@example.com" required />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Password <span>*</span></label>
+          <input type="password" class="form-control" id="reg-password" placeholder="Min. 6 characters" required minlength="6" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Role <span>*</span></label>
+          <select class="form-control" id="reg-role">
+            <option value="user">User</option>
+            <option value="admin">Admin</option>
+          </select>
+        </div>
+        <button type="submit" class="btn btn-primary btn-block btn-lg" id="register-btn">
+          ✅ Create Account
+        </button>
+        <p class="text-center text-muted mt-3" style="font-size:.83rem;">
+          Already have an account? <a href="#" onclick="switchTab('login')">Sign in</a>
+        </p>
+      </form>
+    </div>
+  </div>
+</div>
+
+<script src="js/config.js"></script>
+<script>
+  // If already logged in, go to dashboard
+  if (Auth.isLoggedIn()) window.location.href = 'index.html';
+
+  function switchTab(tab) {
+    document.getElementById('auth-alert').classList.add('hidden');
+    if (tab === 'login') {
+      document.getElementById('tab-login').classList.add('active');
+      document.getElementById('tab-register').classList.remove('active');
+      document.getElementById('login-form').classList.remove('hidden');
+      document.getElementById('register-form').classList.add('hidden');
+    } else {
+      document.getElementById('tab-register').classList.add('active');
+      document.getElementById('tab-login').classList.remove('active');
+      document.getElementById('register-form').classList.remove('hidden');
+      document.getElementById('login-form').classList.add('hidden');
+    }
+  }
+
+  function showError(msg) {
+    const el = document.getElementById('auth-alert');
+    el.textContent = '⚠️ ' + msg;
+    el.classList.remove('hidden');
+  }
+
+  async function handleLogin(e) {
+    e.preventDefault();
+    const btn = document.getElementById('login-btn');
+    btn.textContent = 'Signing in…';
+    btn.disabled = true;
+    document.getElementById('auth-alert').classList.add('hidden');
+    try {
+      const res = await API.login({
+        email: document.getElementById('login-email').value.trim(),
+        password: document.getElementById('login-password').value
+      });
+      // Injee may return { user, token } or just user object
+      const user = res.user || res;
+      const token = res.token || res.access_token || null;
+      Auth.setSession(user, token);
+      window.location.href = 'index.html';
+    } catch (err) {
+      showError(err.message || 'Login failed. Check your credentials.');
+    } finally {
+      btn.textContent = '🔓 Sign In';
+      btn.disabled = false;
+    }
+  }
+
+  async function handleRegister(e) {
+    e.preventDefault();
+    const btn = document.getElementById('register-btn');
+    btn.textContent = 'Creating account…';
+    btn.disabled = true;
+    document.getElementById('auth-alert').classList.add('hidden');
+    try {
+      const user = await API.register({
+        name: document.getElementById('reg-name').value.trim(),
+        email: document.getElementById('reg-email').value.trim(),
+        password: document.getElementById('reg-password').value,
+        role: document.getElementById('reg-role').value
+      });
+      Toast.show('Account created! Please sign in.', 'success');
+      // Pre-fill login form
+      document.getElementById('login-email').value = document.getElementById('reg-email').value;
+      switchTab('login');
+    } catch (err) {
+      showError(err.message || 'Registration failed. Try a different email.');
+    } finally {
+      btn.textContent = '✅ Create Account';
+      btn.disabled = false;
+    }
+  }
+</script>
+</body>
+</html>

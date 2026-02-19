@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Book Form — BookShelf Manager</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+<div class="app-wrapper">
+  <aside class="sidebar" id="sidebar"></aside>
+
+  <div class="main-content">
+    <header class="topbar">
+      <span class="topbar-title" id="page-title">Add New Book</span>
+      <div class="topbar-actions">
+        <a href="books.html" class="btn btn-secondary btn-sm">← Back to Books</a>
+      </div>
+    </header>
+
+    <main class="page-content">
+      <div style="max-width:720px;margin:0 auto;">
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title" id="form-title">📘 Add New Book</span>
+          </div>
+          <div class="card-body">
+            <div id="form-alert" class="hidden"></div>
+
+            <form id="book-form" onsubmit="handleSubmit(event)">
+              <div class="form-grid">
+                <!-- Title -->
+                <div class="form-group full-width">
+                  <label class="form-label">Title <span>*</span></label>
+                  <input type="text" class="form-control" id="f-title" placeholder="e.g., The Alchemist" required />
+                </div>
+
+                <!-- Author -->
+                <div class="form-group">
+                  <label class="form-label">Author <span>*</span></label>
+                  <input type="text" class="form-control" id="f-author" placeholder="e.g., Paulo Coelho" required />
+                </div>
+
+                <!-- ISBN -->
+                <div class="form-group">
+                  <label class="form-label">ISBN <span>*</span></label>
+                  <input type="text" class="form-control" id="f-isbn" placeholder="978-XXXXXXXXXX" required />
+                </div>
+
+                <!-- Genre -->
+                <div class="form-group">
+                  <label class="form-label">Genre</label>
+                  <select class="form-control" id="f-genre">
+                    <option value="">Select genre…</option>
+                    <option value="Fiction">Fiction</option>
+                    <option value="Non-Fiction">Non-Fiction</option>
+                    <option value="Science">Science</option>
+                    <option value="History">History</option>
+                    <option value="Tech">Tech</option>
+                    <option value="Other">Other</option>
+                  </select>
+                </div>
+
+                <!-- Year -->
+                <div class="form-group">
+                  <label class="form-label">Publication Year</label>
+                  <input type="number" class="form-control" id="f-year"
+                    placeholder="e.g., 2023" min="1900" max="2099" />
+                </div>
+
+                <!-- Price -->
+                <div class="form-group">
+                  <label class="form-label">Price (₹)</label>
+                  <input type="number" class="form-control" id="f-price"
+                    placeholder="e.g., 299" min="0" step="0.01" />
+                </div>
+
+                <!-- Stock -->
+                <div class="form-group">
+                  <label class="form-label">Stock (Copies) <span>*</span></label>
+                  <input type="number" class="form-control" id="f-stock"
+                    placeholder="e.g., 5" min="0" required />
+                </div>
+
+                <!-- Cover URL -->
+                <div class="form-group full-width">
+                  <label class="form-label">Cover Image URL</label>
+                  <input type="url" class="form-control" id="f-cover"
+                    placeholder="https://…" oninput="previewCover()" />
+                  <div id="cover-preview" style="margin-top:10px;display:none;">
+                    <img id="cover-img" src="" alt="Cover preview"
+                      style="height:120px;border-radius:6px;object-fit:cover;"
+                      onerror="this.parentElement.style.display='none'" />
+                  </div>
+                </div>
+
+                <!-- Description -->
+                <div class="form-group full-width">
+                  <label class="form-label">Description</label>
+                  <textarea class="form-control" id="f-description"
+                    placeholder="Short description of the book…" rows="4"></textarea>
+                </div>
+              </div>
+
+              <div style="display:flex;gap:12px;justify-content:flex-end;margin-top:8px;">
+                <a href="books.html" class="btn btn-secondary">Cancel</a>
+                <button type="submit" class="btn btn-primary btn-lg" id="submit-btn">
+                  💾 Save Book
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+
+<script src="js/config.js"></script>
+<script>
+  // Admin only
+  if (!Auth.requireAdmin()) { /* redirected */ }
+
+  initPage('add-book', 'Book Form');
+
+  const urlParams = new URLSearchParams(window.location.search);
+  const editId = urlParams.get('id');
+  let isEdit = !!editId;
+
+  if (isEdit) {
+    document.getElementById('page-title').textContent = 'Edit Book';
+    document.getElementById('form-title').textContent = '✏️ Edit Book';
+    document.getElementById('submit-btn').textContent = '💾 Update Book';
+    loadBookForEdit();
+  }
+
+  async function loadBookForEdit() {
+    try {
+      const book = await API.getBook(editId);
+      document.getElementById('f-title').value = book.title || '';
+      document.getElementById('f-author').value = book.author || '';
+      document.getElementById('f-isbn').value = book.isbn || '';
+      document.getElementById('f-genre').value = book.genre || '';
+      document.getElementById('f-year').value = book.year || '';
+      document.getElementById('f-price').value = book.price || '';
+      document.getElementById('f-stock').value = book.stock ?? '';
+      document.getElementById('f-cover').value = book.cover_url || '';
+      document.getElementById('f-description').value = book.description || '';
+      if (book.cover_url) previewCover();
+    } catch (e) {
+      showAlert('Failed to load book: ' + e.message, 'error');
+    }
+  }
+
+  function previewCover() {
+    const url = document.getElementById('f-cover').value.trim();
+    const preview = document.getElementById('cover-preview');
+    const img = document.getElementById('cover-img');
+    if (url) {
+      img.src = url;
+      preview.style.display = '';
+    } else {
+      preview.style.display = 'none';
+    }
+  }
+
+  function showAlert(msg, type = 'error') {
+    const el = document.getElementById('form-alert');
+    el.className = `alert alert-${type}`;
+    el.textContent = (type === 'error' ? '⚠️ ' : '✅ ') + msg;
+    el.classList.remove('hidden');
+    el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  async function handleSubmit(e) {
+    e.preventDefault();
+    const btn = document.getElementById('submit-btn');
+    btn.disabled = true;
+    btn.textContent = 'Saving…';
+    document.getElementById('form-alert').classList.add('hidden');
+
+    const data = {
+      title: document.getElementById('f-title').value.trim(),
+      author: document.getElementById('f-author').value.trim(),
+      isbn: document.getElementById('f-isbn').value.trim(),
+      genre: document.getElementById('f-genre').value || null,
+      year: document.getElementById('f-year').value ? parseInt(document.getElementById('f-year').value) : null,
+      price: document.getElementById('f-price').value ? parseFloat(document.getElementById('f-price').value) : null,
+      stock: parseInt(document.getElementById('f-stock').value),
+      cover_url: document.getElementById('f-cover').value.trim() || null,
+      description: document.getElementById('f-description').value.trim() || null,
+    };
+
+    // Remove null values
+    Object.keys(data).forEach(k => data[k] === null && delete data[k]);
+
+    try {
+      if (isEdit) {
+        await API.updateBook(editId, data);
+        Toast.show('Book updated successfully!', 'success');
+        setTimeout(() => { window.location.href = `book-detail.html?id=${editId}`; }, 1200);
+      } else {
+        const created = await API.createBook(data);
+        Toast.show('Book added successfully!', 'success');
+        setTimeout(() => { window.location.href = `book-detail.html?id=${created.id}`; }, 1200);
+      }
+    } catch (e) {
+      showAlert(e.message || 'Failed to save book.', 'error');
+      btn.disabled = false;
+      btn.textContent = isEdit ? '💾 Update Book' : '💾 Save Book';
+    }
+  }
+</script>
+</body>
+</html>
